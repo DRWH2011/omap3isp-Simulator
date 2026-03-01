@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OMAP3 ISP Glitch Simulator</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            color: #e0e0e0;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        header {
+            text-align: center;
+            padding: 20px 0 40px;
+        }
+
+        h1 {
+            font-size: 2.5em;
+            color: #00fff5;
+            text-shadow: 0 0 20px rgba(0, 255, 245, 0.5);
+            margin-bottom: 10px;
+        }
+
+        .subtitle {
+            color: #888;
+            font-size: 1.1em;
+        }
+
+        .main-content {
+            display: grid;
+            grid-template-columns: 350px 1fr;
+            gap: 30px;
+            margin-bottom: 30px;
+        }
+
+        .controls-panel {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 15px;
+            padding: 25px;
+            backdrop-filter: blur(10px);
+        }
+
+        .preview-panel {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 15px;
+            padding: 25px;
+            backdrop-filter: blur(10px);
+        }
+
+        .control-section {
+            margin-bottom: 30px;
+        }
+
+        .control-section h3 {
+            color: #00fff5;
+            margin-bottom: 15px;
+            font-size: 1.2em;
+        }
+
+        .slider-control {
+            margin-bottom: 20px;
+        }
+
+        .slider-label {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 8px;
+            color: #ccc;
+        }
+
+        .slider-value {
+            color: #00fff5;
+            font-weight: bold;
+        }
+
+        input[type="range"] {
+            width: 100%;
+            height: 8px;
+            border-radius: 5px;
+            background: rgba(255, 255, 255, 0.1);
+            outline: none;
+            -webkit-appearance: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #00fff5;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(0, 255, 245, 0.5);
+        }
+
+        input[type="range"]::-moz-range-thumb {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #00fff5;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(0, 255, 245, 0.5);
+            border: none;
+        }
+
+        .checkbox-group {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .checkbox-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px;
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 8px;
+            transition: background 0.2s;
+        }
+
+        .checkbox-item:hover {
+            background: rgba(255, 255, 255, 0.08);
+        }
+
+        input[type="checkbox"] {
+            width: 20px;
+            height: 20px;
+            cursor: pointer;
+            accent-color: #00fff5;
+        }
+
+        .checkbox-label {
+            flex: 1;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .effect-description {
+            font-size: 0.85em;
+            color: #888;
+            margin-top: 3px;
+        }
+
+        button {
+            width: 100%;
+            padding: 15px;
+            background: linear-gradient(135deg, #00fff5 0%, #0099ff 100%);
+            border: none;
+            border-radius: 10px;
+            color: #000;
+            font-size: 1.1em;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s;
+            margin-top: 10px;
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 30px rgba(0, 255, 245, 0.3);
+        }
+
+        button:disabled {
+            background: #555;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .preview-container {
+            position: relative;
+            width: 100%;
+            background: #000;
+            border-radius: 10px;
+            overflow: hidden;
+            min-height: 400px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #preview-image {
+            max-width: 100%;
+            max-height: 600px;
+            display: block;
+        }
+
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #00fff5;
+            font-size: 1.2em;
+        }
+
+        .spinner {
+            border: 3px solid rgba(255, 255, 255, 0.1);
+            border-top: 3px solid #00fff5;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 10px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .status-bar {
+            background: rgba(0, 255, 245, 0.1);
+            border: 1px solid rgba(0, 255, 245, 0.3);
+            border-radius: 10px;
+            padding: 15px;
+            margin-top: 20px;
+            text-align: center;
+        }
+
+        .input-group {
+            margin-bottom: 15px;
+        }
+
+        .input-group label {
+            display: block;
+            margin-bottom: 5px;
+            color: #ccc;
+        }
+
+        .input-group input,
+        .input-group select {
+            width: 100%;
+            padding: 10px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            color: #e0e0e0;
+            font-size: 1em;
+        }
+
+        .percentage-display {
+            font-size: 2em;
+            color: #00fff5;
+            text-align: center;
+            margin: 10px 0;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🎨 OMAP3 ISP Glitch Simulator</h1>
+            <p class="subtitle">Interactive 360° Equirectangular Glitch Effects</p>
+        </header>
+
+        <div class="main-content">
+            <div class="controls-panel">
+                <div class="control-section">
+                    <h3>⚡ Glitch Intensity</h3>
+                    <div class="percentage-display" id="intensity-percent">60%</div>
+                    <div class="slider-control">
+                        <input type="range" id="intensity" min="0" max="100" value="60" step="1">
+                    </div>
+                </div>
+
+                <div class="control-section">
+                    <h3>🎛️ Glitch Effects</h3>
+                    <div class="checkbox-group">
+                        <div class="checkbox-item">
+                            <input type="checkbox" id="chromatic" checked>
+                            <label for="chromatic" class="checkbox-label">
+                                <div>Chromatic Shift</div>
+                                <div class="effect-description">RGB channel displacement</div>
+                            </label>
+                        </div>
+                        <div class="checkbox-item">
+                            <input type="checkbox" id="noise" checked>
+                            <label for="noise" class="checkbox-label">
+                                <div>Sensor Noise</div>
+                                <div class="effect-description">Random corruption</div>
+                            </label>
+                        </div>
+                        <div class="checkbox-item">
+                            <input type="checkbox" id="latitude" checked>
+                            <label for="latitude" class="checkbox-label">
+                                <div>Latitude Bands</div>
+                                <div class="effect-description">Horizontal shifts</div>
+                            </label>
+                        </div>
+                        <div class="checkbox-item">
+                            <input type="checkbox" id="poles" checked>
+                            <label for="poles" class="checkbox-label">
+                                <div>Pole Distortion</div>
+                                <div class="effect-description">Swirl at top/bottom</div>
+                            </label>
+                        </div>
+                        <div class="checkbox-item">
+                            <input type="checkbox" id="wrap" checked>
+                            <label for="wrap" class="checkbox-label">
+                                <div>Edge Wrap</div>
+                                <div class="effect-description">Seam artifacts</div>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="control-section">
+                    <h3>⚙️ Video Options</h3>
+                    <div class="input-group">
+                        <label>Start Time (seconds)</label>
+                        <input type="number" id="start-time" value="2" min="0" step="1">
+                    </div>
+                    <div class="input-group">
+                        <label>Duration (seconds)</label>
+                        <input type="number" id="duration" value="5" min="1" max="60" step="1">
+                    </div>
+                    <div class="input-group">
+                        <label>Resolution</label>
+                        <select id="resolution">
+                            <option value="1280x640">1280x640 (Fast)</option>
+                            <option value="1920x960">1920x960 (Medium)</option>
+                            <option value="2560x1280">2560x1280 (Slow)</option>
+                            <option value="3840x1920">3840x1920 (4K - Very Slow)</option>
+                        </select>
+                    </div>
+                    <div class="input-group">
+                        <label>Random Seed</label>
+                        <input type="number" id="seed" value="42" min="0">
+                    </div>
+                </div>
+
+                <button id="preview-btn">🔍 Quick Preview</button>
+                <button id="process-btn">🎬 Process Video</button>
+            </div>
+
+            <div class="preview-panel">
+                <h3 style="margin-bottom: 15px;">📺 Preview</h3>
+                <div class="preview-container" id="preview-container">
+                    <div id="loading" class="loading" style="display: none;">
+                        <div class="spinner"></div>
+                        <div>Processing...</div>
+                    </div>
+                    <img id="preview-image" src="" alt="Preview will appear here" style="display: none;">
+                    <div id="placeholder" style="color: #666; text-align: center;">
+                        <div style="font-size: 3em;">🎥</div>
+                        <p>Adjust settings and click "Quick Preview"</p>
+                    </div>
+                </div>
+                <div class="status-bar" id="status-bar">
+                    Ready to glitch! Adjust settings above.
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Update intensity percentage display
+        const intensitySlider = document.getElementById('intensity');
+        const intensityPercent = document.getElementById('intensity-percent');
+        
+        intensitySlider.addEventListener('input', (e) => {
+            intensityPercent.textContent = e.target.value + '%';
+        });
+
+        // Get current settings
+        function getSettings() {
+            return {
+                intensity: parseFloat(intensitySlider.value) / 100,
+                chromatic: document.getElementById('chromatic').checked,
+                noise: document.getElementById('noise').checked,
+                latitude: document.getElementById('latitude').checked,
+                poles: document.getElementById('poles').checked,
+                wrap: document.getElementById('wrap').checked,
+                start_time: parseInt(document.getElementById('start-time').value),
+                duration: parseInt(document.getElementById('duration').value),
+                resolution: document.getElementById('resolution').value,
+                seed: parseInt(document.getElementById('seed').value),
+                input_file: 'assets/05_cycling_jpKn9fRfGIU.mp4'
+            };
+        }
+
+        // Update status
+        function updateStatus(message, isError = false) {
+            const statusBar = document.getElementById('status-bar');
+            statusBar.textContent = message;
+            statusBar.style.background = isError ? 
+                'rgba(255, 0, 0, 0.1)' : 
+                'rgba(0, 255, 245, 0.1)';
+            statusBar.style.borderColor = isError ? 
+                'rgba(255, 0, 0, 0.3)' : 
+                'rgba(0, 255, 245, 0.3)';
+        }
+
+        // Show/hide loading
+        function setLoading(show) {
+            document.getElementById('loading').style.display = show ? 'block' : 'none';
+            document.getElementById('placeholder').style.display = show ? 'none' : 'block';
+            document.getElementById('preview-btn').disabled = show;
+            document.getElementById('process-btn').disabled = show;
+        }
+
+        // Preview single frame
+        document.getElementById('preview-btn').addEventListener('click', async () => {
+            setLoading(true);
+            updateStatus('Generating preview...');
+
+            try {
+                const settings = getSettings();
+                settings.timestamp = settings.start_time + (settings.duration / 2);
+
+                const response = await fetch('/api/preview', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(settings)
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    const previewImg = document.getElementById('preview-image');
+                    previewImg.src = '/outputs/' + data.preview_file + '?t=' + Date.now();
+                    previewImg.style.display = 'block';
+                    document.getElementById('placeholder').style.display = 'none';
+                    updateStatus('Preview ready! Adjust settings and preview again or process full video.');
+                } else {
+                    updateStatus('Error: ' + data.error, true);
+                }
+            } catch (error) {
+                updateStatus('Error: ' + error.message, true);
+            } finally {
+                setLoading(false);
+            }
+        });
+
+        // Process full video
+        document.getElementById('process-btn').addEventListener('click', async () => {
+            if (!confirm('Process full video? This may take several minutes.')) {
+                return;
+            }
+
+            setLoading(true);
+            updateStatus('Processing video... This may take a few minutes.');
+
+            try {
+                const settings = getSettings();
+
+                const response = await fetch('/api/process', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(settings)
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    updateStatus('✓ Success! Video saved: ' + data.output_file);
+                    
+                    // Create download link
+                    const link = document.createElement('a');
+                    link.href = '/outputs/' + data.output_file;
+                    link.download = data.output_file;
+                    link.textContent = 'Download ' + data.output_file;
+                    link.style.color = '#00fff5';
+                    link.style.textDecoration = 'underline';
+                    
+                    const statusBar = document.getElementById('status-bar');
+                    statusBar.innerHTML = '✓ Video complete! ';
+                    statusBar.appendChild(link);
+                } else {
+                    updateStatus('Error: ' + data.error, true);
+                }
+            } catch (error) {
+                updateStatus('Error: ' + error.message, true);
+            } finally {
+                setLoading(false);
+            }
+        });
+
+        // Initial status
+        updateStatus('Ready! Adjust settings and click "Quick Preview" to see results.');
+    </script>
+</body>
+</html>
