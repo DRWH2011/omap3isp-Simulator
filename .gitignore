@@ -1,0 +1,43 @@
+# Large video files (not tracked by git)
+*.mp4
+*.mov
+*.avi
+*.mkv
+
+# Build outputs
+*.o
+*.a
+*.so
+isp_glitch_simulator
+isp_hardware_glitch
+__pycache__/
+*.pyc
+*.pyo
+.Python
+
+# Virtual environments
+venv/
+env/
+ENV/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Test outputs
+test_output*
+output.mp4
+glitched_*.ppm
+*.ppm
+
+# Python
+*.egg-info/
+dist/
+build/

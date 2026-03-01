@@ -8,6 +8,8 @@ This project simulates the OMAP3 Image Signal Processor (ISP) pipeline used in t
 
 The simulator processes images through authentic ISP stages (gamma correction, noise filtering, CFA) and then applies glitch effects that respect the unique geometry of equirectangular projections.
 
+Many of the effects are exposed as standalone operations; the command‑line program lets you choose any combination of them with flags, and the Python realtime demo includes an ``ISPGlitchProcessor`` class whose methods can be called individually.  This allows you to build custom pipelines or test a single glitch effect in isolation.
+
 ## Features
 
 ### ISP Pipeline Stages
@@ -68,6 +70,34 @@ This creates the `isp_glitch_simulator` executable.
 - `-a, --all` : Enable all glitch effects
 - `-s, --seed <N>` : Random seed for reproducibility
 - `-h, --help` : Show help message
+
+### Available ISP‑style Effects
+
+The real-time Python demo supports the following glitches (all of them
+can be enabled individually either via command‑line flags or through the web
+interface, and each can be invoked separately via
+``ISPGlitchProcessor.apply_effect(<name>, frame)``):
+
+* `dead_pixels` – random black pixels
+* `hot_pixels` – random white pixels
+* `line_buffer` – repeat/zero/noise on random scanlines
+* `sync_error` – horizontal shift mid‑frame
+* `cfa_interpolation` – local color interpolation errors
+* `bayer_pattern` – visible Bayer grid artefacts
+* `lens_shading` – vignetting/fall‑off
+* `white_balance` – color gain imbalance
+* `color_matrix` – corrupt color conversion
+* `gamma` – inverted gamma
+* `auto_exposure` – sudden exposure jumps
+* `dma` – blocky transfer artifacts
+* `black_level` – constant offset errors
+* `scaling` – coarse resized blocks
+
+*Origin hardware*: these effects are modelled after failure modes seen in
+the **OMAP3 ISP/CCDC pipeline** found on devices such as the Samsung Gear360
+camera.  The code itself is generic and can be used with any video input,
+but the naming and default behaviour are chosen to reflect OMAP3’s
+characteristics.
 
 ### Examples
 

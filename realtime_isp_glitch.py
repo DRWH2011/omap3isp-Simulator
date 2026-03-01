@@ -7,16 +7,52 @@ Processes video/webcam streams with authentic ISP failures in real-time
 import cv2
 import numpy as np
 import argparse
+import os
 from threading import Thread
 import time
 
+# lightweight web UI dependencies (optional)
+try:
+    from flask import Flask, Response, request, render_template_string
+    _HAS_FLASK = True
+except ImportError:
+    _HAS_FLASK = False
+
+# global references used by web server
+_web_processor = None
+_web_frame = None
+_app = None
+
 class ISPGlitchProcessor:
-    """Real-time ISP hardware glitch processor"""
+    """Real-time ISP hardware glitch processor
+
+    The processor exposes both a monolithic ``process_frame`` method that runs
+    every enabled effect and a registry of individual effect callables.  You can
+    therefore treat each effect as an independent "handle" if desired.
+
+    Example usage::
+
+        proc = ISPGlitchProcessor()
+        frame = cv2.imread('input.png')
+
+        # apply only the dead-pixel effect
+        result = proc.apply_effect('dead_pixels', frame.copy())
+
+        # run a sequence of effects manually
+        for name in ['hot_pixels','line_buffer']:
+            result = proc.apply_effect(name, result)
+
+        # list available effects
+        print(proc.available_effects())
+
+        # the normal video loop simply does
+        out = proc.process_frame(frame)
+    """
     
     def __init__(self):
         self.intensity = 0.5
         
-       # ISP Hardware glitch enables
+        # ISP Hardware glitch enables
         self.enable_dead_pixels = True
         self.enable_hot_pixels = True
         self.enable_line_buffer = True
@@ -34,6 +70,49 @@ class ISPGlitchProcessor:
         
         self.seed = int(time.time())
         np.random.seed(self.seed)
+        
+        # build effect registry after attributes exist
+        self._build_registry()
+
+    def _build_registry(self):
+        """Create a name->callable mapping for each effect.
+
+        Each callable takes a frame (np.ndarray) and returns the modified frame.  The
+        default ``process_frame`` uses this registry to run all enabled effects in
+        order, but you can also call an effect directly by name.
+        """
+        self._effects = [
+            ('dead_pixels', self.dead_pixels),
+            ('hot_pixels', self.hot_pixels),
+            ('line_buffer', self.line_buffer_overflow),
+            ('sync_error', self.sync_error),
+            ('cfa_interpolation', self.cfa_interpolation),
+            ('bayer_pattern', self.bayer_pattern),
+            ('lens_shading', self.lens_shading),
+            ('white_balance', self.white_balance_failure),
+            ('color_matrix', self.color_matrix_corruption),
+            ('gamma', self.gamma_failure),
+            ('auto_exposure', self.auto_exposure_failure),
+            ('dma', self.dma_corruption),
+            ('black_level', self.black_level_error),
+            ('scaling', self.scaling_artifacts),
+        ]
+        # allows lookup by name
+        self.effects = {name: func for name, func in self._effects}
+
+    def available_effects(self):
+        """Return a list of registered effect names."""
+        return list(self.effects.keys())
+
+    def apply_effect(self, name, frame):
+        """Apply a single named effect to ``frame`` and return the result.
+
+        The caller is responsible for copying the frame if they don't want in-place
+        modification.  ``name`` must be one of ``available_effects()``.
+        """
+        if name not in self.effects:
+            raise KeyError(f"Unknown effect '{name}'")
+        return self.effects[name](frame)
     
     def dead_pixels(self, frame):
         """CCDC: Dead pixels"""
@@ -233,35 +312,14 @@ class ISPGlitchProcessor:
         return frame
     
     def process_frame(self, frame):
-        """Process single frame with all enabled ISP glitches"""
-        # CCDC failures
-        frame = self.dead_pixels(frame)
-        frame = self.hot_pixels(frame)
-        frame = self.line_buffer_overflow(frame)
-        frame = self.sync_error(frame)
-        
-        # CFA failures
-        frame = self.cfa_interpolation(frame)
-        frame = self.bayer_pattern(frame)
-        
-        # LSC failures
-        frame = self.lens_shading(frame)
-        
-        # Preview engine failures
-        frame = self.white_balance_failure(frame)
-        frame = self.color_matrix_corruption(frame)
-        frame = self.gamma_failure(frame)
-        
-        # H3A failures
-        frame = self.auto_exposure_failure(frame)
-        
-        # DMA/Memory failures
-        frame = self.dma_corruption(frame)
-        frame = self.black_level_error(frame)
-        
-        # Resizer failures
-        frame = self.scaling_artifacts(frame)
-        
+        """Run every enabled effect in sequence and return the modified frame.
+
+        Internally this simply iterates the ``self._effects`` registry; the
+        individual effect methods already check their respective ``enable_*``
+        flags.
+        """
+        for name, func in self._effects:
+            frame = func(frame)
         return frame
 
 
@@ -302,12 +360,108 @@ def create_control_window(processor):
                        lambda v: setattr(processor, 'enable_scaling', bool(v)))
 
 
+def _start_web_app(processor, port=5000):
+    global _web_processor, _web_frame, _app
+    if not _HAS_FLASK:
+        raise RuntimeError('Flask is required for web UI (pip install flask)')
+
+    _web_processor = processor
+    _app = Flask(__name__)
+
+    # build a list of effect checkboxes from processor.available_effects()
+    effect_names = processor.available_effects()
+    checkbox_html = ''
+    effect_scripts = ''
+    for name in effect_names:
+        checkbox_html += f"<div><label><input type=\"checkbox\" id=\"ef_{name}\" checked> {name.replace('_',' ').title()}</label></div>\n"
+        effect_scripts += f"document.getElementById('ef_{name}').onchange = e=> setParam('{name}', e.target.checked);\n"
+
+    index_html = f'''
+<!DOCTYPE html>
+<html><head><title>ISP Glitch Controls</title>
+<style>
+  body {{ margin:0; overflow:hidden; font-family: sans-serif; }}
+  #container {{ display:flex; height:100vh; }}
+  #video {{ flex:1; object-fit:contain; width:100%; height:100%; }}
+  #controls {{ width:220px; padding:10px; background:#222; color:#eee; overflow:auto; }}
+  #controls h3 {{ margin-top:0; }}
+  #controls input[type=range] {{ width:100%; }}
+  #controls label {{ display:block; margin:4px 0; }}
+</style>
+</head><body>
+<div id="container">
+  <div id="vidwrap"><img id="video" src="/video_feed" /></div>
+  <div id="controls">
+    <h3>Parameters</h3>
+    Intensity: <input type="range" id="intensity" min="0" max="100" value="{int(processor.intensity*100)}"><br>
+    <h3>Effects</h3>
+    {checkbox_html}
+    <div style="margin-top:1em; font-size:0.9em;">
+      <em>Origin ISP: OMAP3 CCDC/ISP (Gear360 camera)</em>
+    </div>
+  </div>
+</div>
+<script>
+const setParam = (key,val)=>fetch(`/set?${key}=${val}`);
+const ctrl = document.getElementById('intensity');
+ctrl.oninput = () => setParam('intensity', ctrl.value/100);
+
+// effect checkboxes
+{effect_scripts}
+
+// allow clicking video to toggle fullscreen
+const vid = document.getElementById('video');
+vid.onclick = ()=>{
+  if (document.fullscreenElement) document.exitFullscreen();
+  else vid.requestFullscreen();
+};
+</script>
+</body></html>'''
+
+    @_app.route('/')
+    def index():
+        return render_template_string(index_html)
+
+    @_app.route('/video_feed')
+    def video_feed():
+        def gen():
+            global _web_frame
+            while True:
+                if _web_frame is not None:
+                    ret, jpeg = cv2.imencode('.jpg', _web_frame)
+                    frame_bytes = jpeg.tobytes()
+                    yield (b'--frame\r\nContent-Type: image/jpeg\r\n\r\n' + frame_bytes + b'\r\n')
+                time.sleep(0.03)
+        return Response(gen(), mimetype='multipart/x-mixed-replace; boundary=frame')
+
+    @_app.route('/set')
+    def set_param():
+        # handle simple params
+        for key in request.args:
+            val = request.args.get(key)
+            if hasattr(_web_processor, key):
+                attr = getattr(_web_processor, key)
+                if isinstance(attr, bool):
+                    setattr(_web_processor, key, val in ('1','true','True'))
+                else:
+                    try:
+                        setattr(_web_processor, key, float(val))
+                    except ValueError:
+                        pass
+        return ('', 204)
+
+    thread = Thread(target=_app.run, kwargs={'host': '0.0.0.0', 'port': port, 'debug': False, 'use_reloader': False})
+    thread.daemon = True
+    thread.start()
+
+
 def main():
     parser = argparse.ArgumentParser(description='Real-time OMAP3 ISP Hardware Glitch Simulator')
     parser.add_argument('-i', '--input', default='0', help='Input video file or camera index (default: 0)')
     parser.add_argument('-o', '--output', help='Output video file (optional)')
     parser.add_argument('--intensity', type=float, default=0.5, help='Initial intensity (0.0-1.0)')
     parser.add_argument('--fps', type=int, default=30, help='Target FPS')
+    parser.add_argument('--web', action='store_true', help='Serve a simple web UI instead of OpenCV windows')
     args = parser.parse_args()
     
     # Open video source
@@ -343,8 +497,11 @@ def main():
     processor = ISPGlitchProcessor()
     processor.intensity = args.intensity
     
-    # Create control window
-    create_control_window(processor)
+    # Create control window (unless we're using web UI or there's no display)
+    if not args.web and ('DISPLAY' in os.environ and os.environ['DISPLAY']):
+        create_control_window(processor)
+    elif args.web:
+        print('Controls will be available via web interface')
     
     # Output writer
     out = None
@@ -355,6 +512,11 @@ def main():
     # FPS tracking
     frame_count = 0
     start_time = time.time()
+    
+    # if we are running in web/headless mode start the server
+    if args.web:
+        _start_web_app(processor)
+        print('Web UI listening on port 5000 - use VS Code port forwarding or open in browser')
     
     try:
         while True:
@@ -379,22 +541,27 @@ def main():
             cv2.putText(glitched_frame, f'Intensity: {processor.intensity:.2f}', (10, 70),
                        cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
             
-            # Display
-            cv2.imshow('Original', frame)
-            cv2.imshow('ISP Glitched', glitched_frame)
+            # expose frame for web server if running
+            if args.web:
+                global _web_frame
+                _web_frame = glitched_frame.copy()
+            else:
+                cv2.imshow('Original', frame)
+                cv2.imshow('ISP Glitched', glitched_frame)
             
             # Write output
             if out:
                 out.write(glitched_frame)
             
-            # Handle keys
-            key = cv2.waitKey(1) & 0xFF
-            if key == ord('q'):
-                break
-            elif key == ord('s'):
-                filename = f'screenshot_{int(time.time())}.png'
-                cv2.imwrite(filename, glitched_frame)
-                print(f"Saved: {filename}")
+            # Handle keys only if not web/headless
+            if not args.web:
+                key = cv2.waitKey(1) & 0xFF
+                if key == ord('q'):
+                    break
+                elif key == ord('s'):
+                    filename = f'screenshot_{int(time.time())}.png'
+                    cv2.imwrite(filename, glitched_frame)
+                    print(f"Saved: {filename}")
             
     except KeyboardInterrupt:
         print("\nStopping...")
